@@ -1,0 +1,72 @@
+{
+ "1": {
+  "state": "done",
+  "start": 1798118647.0990481,
+  "hours": 2,
+  "end": 1798125541.4216368,
+  "total": {
+   "job": 1,
+   "positions": 16001956,
+   "searches": 12508070,
+   "games": 125148,
+   "bytes": 58250941,
+   "shards": 1
+  },
+  "why": ""
+ },
+ "2": {
+  "state": "done",
+  "start": 1798118650.6291785,
+  "hours": 2,
+  "end": 1798124582.6686664,
+  "total": {
+   "job": 2,
+   "positions": 16001941,
+   "searches": 12509726,
+   "games": 125121,
+   "bytes": 58211194,
+   "shards": 1
+  },
+  "why": ""
+ },
+ "3": {
+  "state": "done",
+  "start": 1798118654.125417,
+  "hours": 2,
+  "end": 1798125542.3473792,
+  "total": {
+   "job": 3,
+   "positions": 16001898,
+   "searches": 12507729,
+   "games": 124962,
+   "bytes": 58302059,
+   "shards": 1
+  },
+  "why": ""
+ },
+ "4": {
+  "state": "running",
+  "start": 1798124584.9604719,
+  "hours": 11
+ },
+ "5": {
+  "state": "running",
+  "start": 1798125544.7573793,
+  "hours": 11
+ },
+ "6": {
+  "state": "running",
+  "start": 1798125548.7277193,
+  "hours": 11
+ },
+ "7": {
+  "state": "running",
+  "start": 1798127487.5315683,
+  "hours": 11
+ },
+ "8": {
+  "state": "running",
+  "start": 1798130310.6710086,
+  "hours": 11
+ }
+}
