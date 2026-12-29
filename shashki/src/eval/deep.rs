@@ -249,8 +249,7 @@ cfg_select! {
         pub(super) use wasm::{high, sum};
     }
     all(target_arch = "aarch64", target_feature = "neon") => {
-        use neon::layer;
-        use portable::{Tail, finish};
+        use neon::{Tail, finish, layer};
     }
     _ => {
         use portable::{Tail, finish, layer};
@@ -322,8 +321,9 @@ mod portable {
 /// and `target-cpu` has to allow, and 48 without.
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 mod neon {
-    use super::{Group, Sums, UNITS};
+    use super::{Group, LAYERS, MAX_WIDTH, ONE, Q_IN, Q_WEIGHT, Small, Sums, UNITS};
     use core::arch::aarch64::*;
+    use core::mem::MaybeUninit;
 
     /// Vectors of sums.
     const VECTORS: usize = UNITS / 4;
@@ -344,18 +344,171 @@ mod neon {
         }
     }
 
+    /// The same numbers as in `Small`, as narrow as `finish` wants them.
+    #[repr(C, align(64))]
+    pub struct Tail {
+        after: [i8; UNITS],
+        /// For the squares of the first sums, times `Q_WEIGHT`.
+        fine: [i32; UNITS],
+        biases: [[i16; 2 * UNITS]; LAYERS],
+        ends: [[i8; 2 * UNITS]; LAYERS],
+        weights: [[Group; UNITS / 2]; LAYERS - 1],
+    }
+
+    impl From<Small> for Tail {
+        fn from(small: Small) -> Tail {
+            Tail {
+                after: small.after.map(|w| w as i8),
+                fine: core::array::from_fn(|u| small.biases[0][u]),
+                biases: small.biases.map(|b| b.map(|b| (b / Q_WEIGHT) as i16)),
+                ends: small.ends.map(|e| e.map(|w| w as i8)),
+                weights: small.weights,
+            }
+        }
+    }
+
+    type Active = [int8x16_t; 4];
+
+    #[inline(always)]
+    fn pack(x: [int32x4_t; VECTORS]) -> [int16x8_t; VECTORS / 2] {
+        // SAFETY: NEON is statically enabled.
+        core::array::from_fn(|i| unsafe { vqmovn_high_s32(vqmovn_s32(x[2 * i]), x[2 * i + 1]) })
+    }
+
+    #[inline(always)]
+    fn bytes(x: [int16x8_t; 4]) -> [uint8x16_t; 2] {
+        // SAFETY: NEON is statically enabled.
+        core::array::from_fn(|i| unsafe { vqmovun_high_s16(vqmovun_s16(x[2 * i]), x[2 * i + 1]) })
+    }
+
+    /// `t / Q_IN`, rounded down, for `t` that is at most `Q_IN^2`.
+    #[inline(always)]
+    fn divide(t: int16x8_t) -> int16x8_t {
+        // SAFETY: NEON is statically enabled.
+        unsafe { vqrdmulhq_n_s16(vsubq_s16(vaddq_s16(t, t), vdupq_n_s16(125)), 129) }
+    }
+
+    /// The activations of a layer: squares, then lines.
+    #[inline(always)]
+    fn activate(square: [int16x8_t; 4], words: [int16x8_t; 4], bias: &[i16; 2 * UNITS]) -> Active {
+        // SAFETY: NEON is statically enabled and the vectors are inside `bias`.
+        unsafe {
+            let line = core::array::from_fn(|i| vqaddq_s16(words[i], vld1q_s16(bias.as_ptr().add(UNITS + 8 * i))));
+            let ([a, b], [c, d]) = (bytes(square), bytes(line));
+            let top = vdupq_n_u8(Q_IN as u8);
+            [a, b, vminq_u8(c, top), vminq_u8(d, top)].map(|x| vreinterpretq_s8_u8(x))
+        }
+    }
+
+    /// Adds the share of some activations in the output to `total`.
+    #[inline(always)]
+    fn ends(mut total: int32x4_t, active: &Active, ends: &[i8; 2 * UNITS]) -> int32x4_t {
+        for (i, x) in active.iter().enumerate() {
+            // SAFETY: the vector is inside `ends`.
+            total = dot(total, *x, unsafe { vld1q_s8(ends.as_ptr().add(16 * i)) });
+        }
+        total
+    }
+
+    /// As the portable one, in the steps of the one for AVX2, which says why
+    /// 16 bits are enough.
+    #[inline(always)]
+    pub fn finish(tail: &Tail, sums: &Sums) -> i32 {
+        // SAFETY: NEON is statically enabled, and the vectors are inside the
+        // arrays.
+        unsafe {
+            let mut sums: [int32x4_t; VECTORS] = core::array::from_fn(|i| vld1q_s32(sums.0.as_ptr().add(4 * i)));
+            let words = pack(sums.map(|s| vshrq_n_s32::<6>(s)));
+            let mut total = vdupq_n_s32(0);
+            for (i, x) in bytes(words).into_iter().enumerate() {
+                let x = vreinterpretq_s8_u8(vminq_u8(x, vdupq_n_u8(Q_IN as u8)));
+                total = dot(total, x, vld1q_s8(tail.after.as_ptr().add(16 * i)));
+            }
+            let fine = pack(core::array::from_fn(|i| vaddq_s32(sums[i], vld1q_s32(tail.fine.as_ptr().add(4 * i)))));
+            let square = fine.map(|t| {
+                let t = vreinterpretq_s16_u16(vminq_u16(vreinterpretq_u16_s16(vabsq_s16(t)), vdupq_n_u16(ONE as u16)));
+                let low = vshrn_n_s32::<12>(vmull_s16(vget_low_s16(t), vget_low_s16(t)));
+                divide(vshrn_high_n_s32::<12>(low, vmull_high_s16(t, t)))
+            });
+            let mut active = activate(square, words, &tail.biases[0]);
+            for (i, weights) in tail.weights.iter().enumerate() {
+                total = ends(total, &active, &tail.ends[i]);
+                dense(&mut sums, &active, weights);
+                let means = sums.map(|s| vshrq_n_s32::<7>(s));
+                sums = means.map(|s| vshlq_n_s32::<6>(s));
+                let words = pack(means);
+                let square = core::array::from_fn(|v| {
+                    let t = vqaddq_s16(words[v], vld1q_s16(tail.biases[i + 1].as_ptr().add(8 * v)));
+                    let t = vminq_u16(vreinterpretq_u16_s16(vabsq_s16(t)), vdupq_n_u16(Q_IN as u16));
+                    let t = vreinterpretq_s16_u16(t);
+                    divide(vmulq_s16(t, t))
+                });
+                active = activate(square, words, &tail.biases[i + 1]);
+            }
+            vaddvq_s32(ends(total, &active, &tail.ends[LAYERS - 1]))
+        }
+    }
+
+    /// Adds the products of the activations with the weights of a layer.
+    #[inline(always)]
+    fn dense(sums: &mut [int32x4_t; VECTORS], active: &Active, weights: &[Group; UNITS / 2]) {
+        // SAFETY: NEON is statically enabled, and a group is `VECTORS` vectors.
+        unsafe {
+            for (x, groups) in active.iter().zip(weights.as_chunks::<4>().0) {
+                let x = vreinterpretq_s32_s8(*x);
+                let four = [vdupq_laneq_s32::<0>(x), vdupq_laneq_s32::<1>(x), vdupq_laneq_s32::<2>(x), vdupq_laneq_s32::<3>(x)];
+                for (x, group) in four.into_iter().zip(groups) {
+                    for (v, sum) in sums.iter_mut().enumerate() {
+                        *sum = dot(*sum, vreinterpretq_s8_s32(x), vld1q_s8(group.0.as_ptr().cast::<i8>().add(16 * v)));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Which bits are set in a number of 8 bits, the lowest first.
+    static BITS: [[u16; 8]; 256] = {
+        let mut all = [[0; 8]; 256];
+        let mut at = 0;
+        while at < 256 * 8 {
+            let (set, i) = (at / 8, at % 8);
+            if set >> i & 1 == 1 {
+                all[set][(set & ((1 << i) - 1)).count_ones() as usize] = i as u16;
+            }
+            at += 1;
+        }
+        all
+    };
+
+    /// Lists the groups that are not zero, then adds only those.
     #[inline(always)]
     pub fn layer(inputs: &[u8], weights: &[Group], sums: &mut Sums) {
-        let fours = inputs.as_chunks::<4>().0;
-        assert!(fours.len() == weights.len());
-        // SAFETY: NEON is statically enabled, the vectors are inside `sums` and
-        // the groups, and any bytes are one.
+        assert!(inputs.len() == 4 * weights.len() && inputs.len() <= 2 * MAX_WIDTH && inputs.len().is_multiple_of(32));
+        // SAFETY: NEON is statically enabled. The list has room for all groups:
+        // at most those before the eight at hand are in it, so there is room for
+        // eight more. What is read from it was written, and is a group.
         unsafe {
+            let mut list = MaybeUninit::<[u16; MAX_WIDTH / 2]>::uninit();
+            let list = list.as_mut_ptr().cast::<u16>();
+            let mut count = 0;
+            let mut start = vdupq_n_u16(0);
+            let bits = vld1q_u16([1, 2, 4, 8, 16, 32, 64, 128].as_ptr());
+            for eight in inputs.as_chunks::<32>().0 {
+                let some = |i: usize| {
+                    let x = vreinterpretq_u32_u8(vld1q_u8(eight.as_ptr().add(16 * i)));
+                    vtstq_u32(x, x)
+                };
+                let set = vaddvq_u16(vandq_u16(vmovn_high_u32(vmovn_u32(some(0)), some(1)), bits)) as usize;
+                vst1q_u16(list.add(count), vaddq_u16(vld1q_u16(BITS[set & 255].as_ptr()), start));
+                count += set.count_ones() as usize;
+                start = vaddq_u16(start, vdupq_n_u16(8));
+            }
             let to = sums.0.as_mut_ptr();
             let mut all: [int32x4_t; VECTORS] = core::array::from_fn(|v| vld1q_s32(to.add(4 * v)));
-            for (four, group) in fours.iter().zip(weights) {
-                let x = vreinterpretq_s8_s32(vdupq_n_s32(i32::from_le_bytes(*four)));
-                let w = group.0.as_ptr().cast::<i8>();
+            for i in 0..count {
+                let at = *list.add(i) as usize;
+                let x = vreinterpretq_s8_s32(vld1q_dup_s32(inputs.as_ptr().cast::<i32>().add(at)));
+                let w = weights.as_ptr().add(at).cast::<i8>();
                 for (v, sum) in all.iter_mut().enumerate() {
                     *sum = dot(*sum, x, vld1q_s8(w.add(16 * v)));
                 }
