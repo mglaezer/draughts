@@ -1,0 +1,70 @@
+name: ARM benchmark
+on:
+  push:
+    branches: [arm-bench]
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [neoverse-n1, generic, native]
+    name: bench (${{ matrix.cpu }})
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      RUSTFLAGS: -C target-cpu=${{ matrix.cpu }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: b34057846cd87a8f4dbf8eb94dbaecb4ec8750d6, path: before, persist-credentials: false}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: a4ae94f72aec211a3a676446a7fdb1bfb8a36f2e, path: after, persist-credentials: false}
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - name: Build
+        run: for v in before after; do cargo build --release --locked --manifest-path $v/shashki/Cargo.toml; done
+      - name: Network
+        run: |
+          curl -fsSL --retry 5 -o champion.bin https://huggingface.co/dromix/shashki/resolve/de94df851504f6f319e2a2033ec04d18cd5c782c/champion6.bin
+          echo "006633b9e1639f8106e3e7d5a4ca03232f85d7f1c3e4e54694167f8f0eeaec89  champion.bin" | sha256sum -c
+      - name: Measure
+        run: |
+          lscpu; uname -r; rustc --version
+          for v in before after; do echo "$v: $(echo uci | $v/shashki/target/release/shashki | grep 'built with')"; done
+          cat > measure.py <<'P'
+          import statistics, subprocess
+          def run(version, args):
+              out = subprocess.run([f'{version}/shashki/target/release/shashki', 'bench', *args], capture_output=True, text=True, check=True)
+              *moves, last = out.stdout.strip().splitlines()
+              return moves, int(last.split()[0]), int(last.split()[4])
+          for name, args in (('champion 6, depth 12', ['12', '--network', 'champion.bin']), ('no network, depth 15', ['15'])):
+              rates, seen = {'before': [], 'after': []}, set()
+              for i in range(20):
+                  for version in ('before', 'after') if i % 2 else ('after', 'before'):
+                      moves, nodes, rate = run(version, args)
+                      rates[version].append(rate)
+                      seen.add((tuple(moves), nodes))
+              print(f'RESULT {name}: {nodes} nodes, same search: {len(seen) == 1}')
+              for version, r in rates.items():
+                  print(f'RESULT   {version}: median {statistics.median(r):.0f} min {min(r)} max {max(r)}')
+              ratio = statistics.median(rates['after']) / statistics.median(rates['before'])
+              print(f'RESULT   after/before: {ratio:.3f}')
+          P
+          python3 measure.py
+  test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [neoverse-n1, generic]
+    name: test (${{ matrix.cpu }})
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      RUSTFLAGS: -C target-cpu=${{ matrix.cpu }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: a4ae94f72aec211a3a676446a7fdb1bfb8a36f2e, persist-credentials: false}
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - run: cargo test --locked --manifest-path shashki/Cargo.toml
