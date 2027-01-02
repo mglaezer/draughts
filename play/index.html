@@ -955,7 +955,7 @@ $("editor").onpaste=async e=>{
   const file=PICTURES&&pictureIn(e.clipboardData);
   if(!file)return;
   e.preventDefault();
-  await task(async()=>{attach(await pictureUrl(file));unsure=[];preview();pasted();});
+  await task(async()=>{attach(await pictureUrl(file));unsure=[];$("first").value="W";preview();pasted();});
   if(picture)$("load").focus({preventScroll:true});
 };
 $("drop").onclick=()=>{
@@ -977,7 +977,8 @@ async function recognise(){
 $("load").onclick=()=>picture?task(recognise).then(()=>$("load").focus({preventScroll:true})):task(async()=>{
   // The server knows only the form that readPosition() makes, and says so about everything else.
   const text=$("input").value.trim(), s=await ask("/state",{fen:readPosition(text)??text,moves:[]});
-  layout=pieces(s.fen);unsure=[];$("first").value=s.fen[0];preview();
+  if(text!==root)unsure=[];  // the same position once more keeps its marks
+  layout=pieces(s.fen);$("first").value=s.fen[0];preview();
 });
 choose(tool);
 reset();

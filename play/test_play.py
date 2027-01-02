@@ -122,6 +122,8 @@ class PlayTests(unittest.TestCase):
         kinds |= {name: type(name, (status,), {}) for name in ('RateLimitError', 'InternalServerError', 'AuthenticationError')}
         create = mock.Mock()
         package = SimpleNamespace(**kinds, Anthropic=lambda **_: SimpleNamespace(messages=SimpleNamespace(create=create)))
+        # Older packages have no CredentialsError, and then never raise it.
+        old = SimpleNamespace(**{name: what for name, what in vars(package).items() if name != 'CredentialsError'})
         with mock.patch.dict(sys.modules, anthropic=package):
             for error, text in ((kinds['APITimeoutError'](), 'in time'), (connection(), 'cannot be reached'), (kinds['RateLimitError'](), 'busy'), (kinds['InternalServerError'](), 'busy'),
                                 (kinds['AuthenticationError'](), 'needs a sign-in'), (kinds['CredentialsError'](), 'needs a sign-in'), (TypeError('Could not resolve authentication method'), 'needs a sign-in'),
@@ -129,8 +131,9 @@ class PlayTests(unittest.TestCase):
                                 (status('400 Your credit balance is too low to access the Anthropic API.'), 'used up'), (status('400 You have reached your specified API usage limits'), 'used up'),
                                 (status('402 Payment failed (type: billing_error)'), 'used up'), (kinds['RateLimitError']('429 You have reached your API usage limits'), 'used up')):
                 create.side_effect = error
-                with self.assertRaisesRegex(ValueError, text):
-                    diagram.ask('', '')
+                for version in (package,) if isinstance(error, kinds['CredentialsError']) else (package, old):
+                    with mock.patch.dict(sys.modules, anthropic=version), self.assertRaisesRegex(ValueError, text):
+                        diagram.ask('', '')
             create.side_effect = None
             create.return_value = SimpleNamespace(stop_reason='end_turn', content=[SimpleNamespace(type='thinking'), SimpleNamespace(type='text', text='{"white": []}')])
             self.assertEqual(diagram.ask('', ''), {'white': []})
