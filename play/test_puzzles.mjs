@@ -178,7 +178,7 @@ function arrow(move, below) {
 same(arrow("c3-d4", "W"), [[2.5, 5.5, 3.5, 4.5, true]], "the arrow of c3-d4"); same(arrow("c3-d4", "B"), [[5.5, 2.5, 4.5, 3.5, true]], "the arrow of c3-d4, Black below");
 same(arrow("c3:e5:c7:a5:c3", "W"), [[2.5, 5.5, 4.5, 3.5, false], [4.5, 3.5, 2.5, 1.5, false], [2.5, 1.5, .5, 3.5, false], [.5, 3.5, 2.5, 5.5, true]], "the arrow of c3:e5:c7:a5:c3");
 // Three rules of the style have to agree: the piece, the ring around it, and where the arrow begins.
-const style = source("style.css"), sizes = rule => rule.exec(style).slice(1).map(Number);
+const style = source("style.css"), sizes = rule => (rule.exec(style) ?? assert.fail(`style.css has no rule of this form: ${rule}`)).slice(1).map(Number);
 const [inset] = sizes(/^\.p \{[^}]*inset:(\d+)%/m), [ring, gap] = sizes(/^\.sq\.can \.p \{ outline:(\d+)px [^}]*outline-offset:(\d+)px/m);
-same(sizes(/^\.way line:first-of-type \{ stroke-linecap:butt; stroke-dasharray:0 calc\(([.\d]+)% \+ ([.\d]+)px\)/m), [(50 - inset) / 8, gap + ring / 2], "the arrow begins in the middle of the ring");
+same(sizes(/^\.way line:first-of-type \{ stroke-linecap:butt; stroke-dasharray:0 ([.\d]+)% 0 ([.\d]+)px 200%; \}/m), [(50 - inset) / 8, gap + ring / 2], "the arrow begins in the middle of the ring");
 console.log(`Passed 400 searches in ${all.length} puzzles, addresses, orders, what a browser remembers, the way of a capture, and the arrow of a move. A search in 20,000 takes ${each.toFixed(0)} ms, their index has ${(JSON.stringify(index).length / 1e6).toFixed(1)} MB.`);
