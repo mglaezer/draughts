@@ -42,7 +42,7 @@ def ask(model, picture):
     except (anthropic.RateLimitError, anthropic.InternalServerError) as error:
         check_credits(error)
         raise ValueError("Claude is busy. Please try again in a minute.") from None
-    except (anthropic.AuthenticationError, anthropic.CredentialsError, TypeError) as error:
+    except (anthropic.AuthenticationError, getattr(anthropic, "CredentialsError", TypeError), TypeError) as error:
         # Without any sign-in the package raises a TypeError. An old package raises one, too, for what it does not know yet.
         if isinstance(error, TypeError) and "authentication" not in str(error):
             raise ValueError("To read pictures, run “pip install -U anthropic” and start play.py again.") from error

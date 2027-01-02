@@ -138,6 +138,12 @@ try {
     await until("the status on the screen", '(r => r.top > -1 && r.bottom < innerHeight + 1)(document.querySelector("#status").getBoundingClientRect())');
     await paste("1. c3-d4 d6-c5 2. a1-h8"); await text("#status", "the rest is left out"); assert.equal(await run("asked"), 1);
   });
+  // Squares that were hard to read keep their marks when the same position is loaded once more. Only play.py reads pictures, so the marks are set here.
+  await page("/", async ({press, choose, run, text, until}) => {
+    await text("#status", "Standard starting position"); await choose("#mode", "Position editor"); await run('unsure = ["c5"]; preview(); $("input").value += " "');
+    await press("#load"); await until("the same position", '$("input").value === root'); await text("#status", "^Not sure about c5");
+    await run('$("input").value = "W:Wa1:Bc5"'); await press("#load"); await until("another position", 'root === "W:Wa1:Bc5"'); await text("#status", "^Click squares");
+  });
   // Two captures end on a5: the page says that it needs the way, and takes the one that is shown.
   const ways = ["b6:d8:h4:e1:a5", "b6:d8:g5:d2:a5"], twoWays = 'board.show({fen: "W:WKb6:Bc7,e7,f4,g3,b4", legal: ' + JSON.stringify(ways) + "})";
   await page("/", async ({press, choose, move, text, until, run}) => {
