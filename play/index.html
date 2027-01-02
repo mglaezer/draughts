@@ -333,10 +333,12 @@ const unanswered=r=>!r.estimate||r.estimate.kind==="failed";
 // The website, where build.py turns this on, answers for all moves of a position in one request: `moves` in wasm/game.mjs. Each request
 // would be another call of its function, and the limit for an address counts requests. play.py is asked move by move.
 const TOGETHER=false;
+// The next position asks nothing for 250 ms, see `wait` below: until then an answer that is nearly there may still come.
+const quit=({at,stop})=>{at.estimates=null;wait(250).then(()=>stop.abort());};
 function evaluate(at,again){
   if(at.estimates)return at.estimates;
   // enter() asks before render() has called left().
-  if(evaluated){evaluated.stop.abort();evaluated.at.estimates=null;}
+  if(evaluated)quit(evaluated);
   const stop=new AbortController();
   evaluated={at,stop};
   const own=at.estimates=(async()=>{
@@ -351,7 +353,7 @@ function evaluate(at,again){
     const work=async()=>{
       for(let r;node===at&&exploring&&at.estimates===own&&(r=open.shift());){
         const about={fen:from,moves:[...moves,r.move]};
-        try{
+        if(unanswered(r))try{
           r.state=await ask("/state",about,within(LATE,stop.signal));
           if(r.state.result!=="*")r.estimate=ended(r.state);
           else{

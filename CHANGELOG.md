@@ -26,8 +26,8 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   18 cores a deeper search comes about three times sooner, and the estimates come sooner too. The numbers are the same, unless a search
   runs out of its time.
 - **Explore:** with `play.py`, the estimates of a position that is left are stopped. Before, those of the next position waited for them: with
-  two engines for estimates, as on a computer with two cores, the list after twelve quick steps back at depth 16 came after about 2 s and now
-  comes after 1 s.
+  two engines for estimates, as on a computer with two cores, the list after twelve quick steps back at depth 16 came after 0.6 to 4 s in four
+  games and now comes after 0.5 to 1.7 s.
 - **Explore:** the ring of the keyboard focus around *Taller* is whole also where scrollbars take no room, as on a Mac with a trackpad. With a
   mouse it is thinner.
 

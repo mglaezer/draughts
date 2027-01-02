@@ -236,9 +236,13 @@ on(other, {}); await evaluate(other); assert.equal(asks.length, before);
   await enter(aside); await enter(at); await at.estimates;
   assert.equal(since(n), "/go b,/state b"); assert.equal(at.replies[1].estimate.score, 50); assert.equal(moves(at), "ab");
   await enter(at); assert.equal(moves(at), "ba"); assert.deepEqual(buttons().map(b => b.value), ["b", "a"]);
-  // Another position stops the questions of the one before, also where the next ones go out before it is drawn.
+  // Another position stops the questions of the one before, but not before its own may go out.
   const gone = place("x"), x = hung(); say({"/state x": state("x"), "/go x": x}); await enter(gone); while (!stops["/go x"]) await turn();
-  assert.equal(stops["/go x"].aborted, false); await enter(aside); assert.equal(stops["/go x"].aborted, true); await aside.estimates;
+  await enter(aside); assert.equal(stops["/go x"].aborted, false); await turn(); await turn(); assert.equal(stops["/go x"].aborted, true);
+  // An answer that comes until then is kept and not asked for again, also when its position is back on the board.
+  const near = place("x", "y"), nearly = hung(); say({"/state x": state("x"), "/go x": nearly, "/state y": state("x"), "/go y": hung()}); stops["/go y"] = undefined; await enter(near); while (!stops["/go y"]) await turn();
+  const before = asks.length; await enter(aside); await enter(near); nearly.answer(go(-10)); say({"/state y": state("x"), "/go y": go(-20)}); await near.estimates;
+  assert.equal(since(before), "/go y,/state y"); assert.deepEqual(near.replies.map(r => [r.move, r.estimate.score]), [["y", 20], ["x", 10]]);
   // While questions are out it waits for the last of them.
   const early = place("a", "b"), slow = hung(); say({"/state a": a, "/go a": slow, "/state b": b});
   await enter(early); const out = early.estimates; while (!early.replies?.[1].estimate) await turn();
