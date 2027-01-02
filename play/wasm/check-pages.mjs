@@ -127,8 +127,8 @@ try {
     await text("#status", "Standard starting position"); await choose("#mode", "Position editor"); await press("#clear"); await run('document.querySelector("#input").value = "b: b1–12: w 21–32"');
     await press("#load"); await until("the position", 'looks(root) === looks(START) && root[0] === "B"');
   });
-  // A text can be pasted anywhere. The page asks before it replaces a game with moves, and in a field the text stays what it is.
-  await page("/", async ({run, text, until}) => {
+  // A text can be pasted anywhere. The page asks before it replaces a game, and in a field the text stays what it is.
+  await page("/", async ({choose, press, run, text, until}) => {
     const paste = (what, where = "body") => run(`{ const data = new DataTransfer(); data.setData("text", ${JSON.stringify(what)}); document.querySelector("${where}").dispatchEvent(new ClipboardEvent("paste", {clipboardData: data, bubbles: true, cancelable: true})); }`);
     const answer = yes => run(`window.asked = 0; window.confirm = () => { asked++; return ${yes}; }`);
     await text("#status", "Standard starting position"); await answer(false); await paste("1. c3-d4 d6-c5"); await text("#told", "Game imported"); await until("an end", "!busy");
@@ -137,12 +137,28 @@ try {
     await run("scrollTo(0, document.body.scrollHeight)"); await paste("no game"); await text("#status", "is not a move"); assert.equal(await run("root"), "W:Wa1:Bh8");
     await until("the status on the screen", '(r => r.top > -1 && r.bottom < innerHeight + 1)(document.querySelector("#status").getBoundingClientRect())');
     await paste("1. c3-d4 d6-c5 2. a1-h8"); await text("#status", "the rest is left out"); assert.equal(await run("asked"), 1);
+    // The middle button pastes on Linux. Ctrl+V works right after it.
+    await answer(false); await run('document.body.dispatchEvent(new MouseEvent("mousedown", {button: 1, bubbles: true}))'); await paste("W:Wa1:Bh8"); assert.equal(await run("asked"), 0);
+    await run('document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Control", bubbles: true}))'); await paste("W:Wa1:Bh8"); assert.equal(await run("asked"), 1);
+    // Nothing is played yet, but a note or other games would be lost.
+    for (const what of ["W:Wa1:Bh8 {White wins}", '[FEN "W:Wa1:Bh8"] * [FEN "W:Wc1:Bh8"] *']) {
+      await answer(true); await paste(what); await until("the position", '!busy && root === "W:Wa1:Bh8"'); await answer(false); await paste("W:Wc3:Bh8"); assert.equal(await run("asked"), 1, what);
+    }
+    // Most texts are no game. They cost neither the running game and the list, nor a position that was set up by hand.
+    await run("window.kept = library; auto = true");
+    for (const [what, why] of [["see you at 5", "is not a move"], ["123456", "Paste a game or a position"]]) { await paste(what); await text("#status", why); }
+    assert.deepEqual(await run("[asked, library === kept, auto]"), [1, true, true]);
+    await choose("#mode", "Position editor"); await run('$("input").value = "W:Wa1:Bh8"'); await press("#load"); await until("the position", 'editing && !busy && root === "W:Wa1:Bh8"');
+    for (const what of ["123456", "{at: 5}"]) { await run('$("status").textContent = ""'); await paste(what); await text("#status", "Paste a game or a position"); assert.equal(await run("editing && root"), "W:Wa1:Bh8"); }
   });
   // Squares that were hard to read keep their marks when the same position is loaded once more. Only play.py reads pictures, so the marks are set here.
   await page("/", async ({press, choose, run, text, until}) => {
     await text("#status", "Standard starting position"); await choose("#mode", "Position editor"); await run('unsure = ["c5"]; preview(); $("input").value += " "');
     await press("#load"); await until("the same position", '$("input").value === root'); await text("#status", "^Not sure about c5");
     await run('$("input").value = "W:Wa1:Bc5"'); await press("#load"); await until("another position", 'root === "W:Wa1:Bc5"'); await text("#status", "^Click squares");
+    // White is to move in a picture, whoever was in the position before it.
+    await run('$("input").value = "B:Wa1:Bc5"'); await press("#load"); await until("Black to move", '!busy && $("first").value === "B"');
+    await run('new Promise(done => document.createElement("canvas").toBlob(done)).then(attachPicture)'); assert.equal(await run('!!picture && $("first").value'), "W");
   });
   // Two captures end on a5: the page says that it needs the way, and takes the one that is shown.
   const ways = ["b6:d8:h4:e1:a5", "b6:d8:g5:d2:a5"], twoWays = 'board.show({fen: "W:WKb6:Bc7,e7,f4,g3,b4", legal: ' + JSON.stringify(ways) + "})";

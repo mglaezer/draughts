@@ -842,11 +842,16 @@ $("file").onchange=()=>{
   $("file").value="";  // so that the same file can be opened again
 };
 $("games").onchange=()=>task(()=>take(+$("games").value));
+// On Linux the middle button pastes, too: what was selected last, in whatever program. Only a field is meant to get that.
+let middle=false;
+for(const kind of ["mousedown","keydown"])document.addEventListener(kind,e=>{middle=e.button===1;},true);
 document.addEventListener("paste",async e=>{
   const text=e.clipboardData.getData("text").trim(), file=PICTURES&&!text&&pictureIn(e.clipboardData), before=node;
-  if(busy||(text?e.target.matches("textarea,input:not([type])"):!file))return;
+  if(busy||middle||(text?e.target.matches("textarea,input:not([type])"):!file))return;
   e.preventDefault();
-  if(!editing&&(node.parent||node.children.length)&&!confirm(T("This replaces the game on the board.")))return;
+  // Before the question, and before the game is stopped: most texts are no game.
+  if(text)try{readGame(text);}catch(err){say(()=>cause(err));$("status").scrollIntoView({block:"nearest"});return;}
+  if(!editing&&(node.parent||node.children.length||node.comment||library.length>1)&&!confirm(T("This replaces the game on the board.")))return;
   if(file)return attachPicture(file);
   await bring(()=>readText(text));
   if(node!==before&&!library[current].problem)return;
@@ -967,7 +972,7 @@ async function attachPicture(file){
   await task(async()=>{url=await pictureUrl(file);});
   if(!url)return;  // the game goes on when the picture could not be opened
   if(!editing||mode()!==4){$("mode").selectedIndex=4;reset();}
-  attach(url);unsure=[];preview();pasted();
+  attach(url);unsure=[];$("first").value="W";preview();pasted();
   $("load").focus({preventScroll:true});
 }
 $("drop").onclick=()=>{

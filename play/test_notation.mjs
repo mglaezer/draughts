@@ -29,6 +29,9 @@ assert.equal(readGame("B:W a1, Kc1 : B c3").root, "B:Wa1,Kc1:Bc3");
 assert.equal(readGame("W:Wa1:Bc3.").first.children.length, 0);
 for (const bad of ["hello", "1. c3-b9", "(1. c3-b4)", "1. c3-b4 (1. g3-f4", "1. c3-b4 )", '[FEN "W:W33:B2"]', "W:Wa9:Bc3"])
   assert.throws(() => readGame(bad), undefined, bad);
+// Without a move, a position or a header there is no game, whatever else can stand between moves.
+for (const bad of ["", "123456", "2-1", "*", "...", "$5", '{"a": 1}', "; note: call", "5 {at 12:30}"]) assert.throws(() => readGame(bad), /Paste a game or a position/, bad);
+assert.equal(readGame(writeGame(START, {children: []})).root, START);  // what is copied before the first move
 const many = readText(`[White "A \\"B\\""]\r\n[Black "C"]\r\n[Result "0-1"]\r\n\r\n1. c3-b4 f6xh4 ... 0-1 {resigned}\r\n
 [White "D"]\n\n1.22-17 {[Event "no"] 1-0} (1. g3-f4 1-0) 11-16 2. b4-a5\n\n1. a3-b4 1-1 1. c3-d4 *`);
 same(many.map(g => [g.tags.White, g.result]), [['A "B"', "0-1"], ["D", "1-1"], [undefined, "*"]]);

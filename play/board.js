@@ -337,6 +337,8 @@ function readGame(text) {
     }
   }
   if (open.length) throw fault(() => T("A variation is not closed."));
+  // Numbers, results and comments may stand between moves, so a text of nothing else comes this far. Headers alone are a game that has not begun.
+  if (!FEN && !given && !first.children.length && !isTag(text)) throw fault(() => T("Paste a game or a position, or open a file."));
   return {root, first, tags, result};
 }
 
