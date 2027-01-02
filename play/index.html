@@ -366,11 +366,11 @@ function evaluate(at,again){
             const a=await ask("/go",{...about,ms:1500,depth:+$("depth").value,nodes:25000},within(LATE,stop.signal));
             answered(r,a);
           }
-        // A question that was stopped is not "No answer": whoever comes back asks again.
-        }catch{if(!stop.signal.aborted)r.estimate??={kind:"failed"};}
+        // A question of a run that was left is not "No answer", whether it was stopped or failed: whoever comes back asks again.
+        }catch{if(at.estimates===own)r.estimate??={kind:"failed"};}
         // With the last estimate, before replies() shows the moves. Moves that are shown keep their places, also when "No answer"
         // gets its answer: somebody may be about to click one. A proof changes the mark of the best move, not the places.
-        if(!shown&&at.estimates===own&&at.replies.every(r=>r.estimate)){arrange(at);shown=true;}
+        if(!shown&&at.replies.every(r=>r.estimate)){arrange(at);shown=true;}
         if(node===at&&at.estimates===own)replies();
       }
     };
